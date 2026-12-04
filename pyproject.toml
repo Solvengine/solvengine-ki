@@ -1,0 +1,35 @@
+[project]
+name = "solvengine-ki"
+version = "0.1.0"
+description = "KI-Modul der Solvengine-Plattform: ein Client für alle Apps (Anbieter austauschbar), jeder Aufruf landet mit Herkunft und Tokens in ki_aufrufe, Monatsbudget-Sperre aus der Plattform-Statusdatei"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=1.13.0",
+    "pydantic>=2.9",
+    "psycopg[binary]>=3.2",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8.3", "pytest-cov>=6.0"]
+
+[build-system]
+requires = ["uv_build>=0.8.10,<0.9.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "solvengine_ki"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["solvengine_ki"]
+branch = true
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B023"]
