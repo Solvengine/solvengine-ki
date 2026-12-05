@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.1 — 2026-12-05
+
+- `budget.gateway_erschoepft()` erkennt nur noch die echte Budget-Ablehnung des Gateways (`budget_exceeded`,
+  „Budget has been exceeded“, `ExceededBudget`). Vorher genügte das Wort „budget“ in jeder Fehlermeldung, ein
+  abgelehnter `budget_tokens`-Parameter hätte den Nutzern den Sperrtext gezeigt.
+
 ## v0.2.0 — 2026-12-05
 
 - `AI_PROVIDER=litellm`: Aufrufe über das KI-Gateway der Plattform (LiteLLM, Anthropic-kompatibel) mit dem

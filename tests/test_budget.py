@@ -74,3 +74,6 @@ def test_gateway_refusal_for_an_exhausted_budget_is_recognised():
     assert budget.gateway_erschoepft(RuntimeError("ExceededBudget: key over max_budget"))
     assert not budget.gateway_erschoepft(RuntimeError("Error code: 429 - rate limit"))
     assert not budget.gateway_erschoepft(ValueError("Verbindung weg"))
+    # Other errors that merely mention a budget are NOT the cap (users would see the lock text for a config bug)
+    assert not budget.gateway_erschoepft(RuntimeError("Error code: 400 - thinking.budget_tokens is not supported"))
+    assert not budget.gateway_erschoepft(ValueError("AI_MONTHLY_BUDGET_EUR muss eine Zahl sein"))

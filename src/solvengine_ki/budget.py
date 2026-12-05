@@ -15,8 +15,11 @@ from .store import Store
 
 def gateway_erschoepft(exc: BaseException) -> bool:
     """True if the platform gateway (AI_PROVIDER=litellm) refused the call because the customer's hard monthly
-    budget is exhausted (LiteLLM: 400 budget_exceeded / "Budget has been exceeded"). Show GESPERRT_TEXT then."""
-    return "budget" in str(exc).lower()
+    budget is exhausted (LiteLLM: 400 budget_exceeded / "Budget has been exceeded" / ExceededBudget). Show
+    GESPERRT_TEXT then. Deliberately narrow: other errors that merely mention a budget (e.g. a rejected
+    thinking.budget_tokens parameter) are real errors and must surface as such."""
+    text = str(exc).lower()
+    return any(m in text for m in ("budget_exceeded", "budget has been exceeded", "exceededbudget"))
 
 
 GESPERRT_TEXT = ("Das monatliche KI-Budget ist ausgeschöpft (Monatsbudget erreicht). "

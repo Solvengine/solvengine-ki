@@ -1,6 +1,6 @@
 [project]
 name = "solvengine-ki"
-version = "0.2.0"
+version = "0.2.1"
 description = "KI-Modul der Solvengine-Plattform: ein Client für alle Apps (Anbieter austauschbar), jeder Aufruf landet mit Herkunft und Tokens in ki_aufrufe, Monatsbudget-Sperre aus der Plattform-Statusdatei"
 readme = "README.md"
 requires-python = ">=3.12"
