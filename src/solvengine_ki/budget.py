@@ -13,6 +13,12 @@ from pathlib import Path
 
 from .store import Store
 
+def gateway_erschoepft(exc: BaseException) -> bool:
+    """True if the platform gateway (AI_PROVIDER=litellm) refused the call because the customer's hard monthly
+    budget is exhausted (LiteLLM: 400 budget_exceeded / "Budget has been exceeded"). Show GESPERRT_TEXT then."""
+    return "budget" in str(exc).lower()
+
+
 GESPERRT_TEXT = ("Das monatliche KI-Budget ist ausgeschöpft (Monatsbudget erreicht). "
                  "Ab dem 1. des nächsten Monats geht es weiter; bei Fragen wenden Sie sich an Ihren Ansprechpartner.")
 

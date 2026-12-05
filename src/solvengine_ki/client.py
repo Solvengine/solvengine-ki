@@ -1,12 +1,14 @@
 """KI — the one client every Solvengine app uses for LLM calls.
 
 Provider is configuration (AI_PROVIDER: bedrock = AWS Bedrock EU inference profile, anthropic = direct
-API), swapping it touches no app. Every call records app, quelle (where in the app it came from),
+API, litellm = the platform's KI gateway with the customer's key and hard monthly budget), swapping it
+touches no app. Every call records app, quelle (where in the app it came from),
 model, tokens, latency, error and test flag in ki_aufrufe; the platform prices and bills from there.
 Apps only pass quelle=… (and test=True for E2E users). Recording never breaks a call.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -15,7 +17,9 @@ from . import store as _store
 
 log = logging.getLogger("solvengine_ki")
 
-PROVIDERS = ("bedrock", "anthropic")
+PROVIDERS = ("bedrock", "anthropic", "litellm")
+GATEWAY_URL = "http://litellm:4000"                 # platform gateway (LiteLLM), reachable in every customer network
+HERKUNFT_HEADER = "x-litellm-spend-logs-metadata"   # gateway writes quelle/test into its spend logs (platform bills from there)
 # Claude 5.x models can decline via safety classifiers; server-side fallback reroutes those requests.
 # Only on the direct Anthropic API (not on Bedrock).
 FALLBACK_MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-sonnet-5-5")
@@ -51,6 +55,11 @@ class KI:
 
         if provider == "bedrock":
             return anthropic.AnthropicBedrock(aws_region=region, max_retries=4)
+        if provider == "litellm":
+            key = os.getenv("LITELLM_API_KEY")
+            if not key:
+                raise ValueError("AI_PROVIDER=litellm braucht LITELLM_API_KEY (Kundenschlüssel, ki-ctl.sh key <slug>)")
+            return anthropic.Anthropic(api_key=key, base_url=os.getenv("LITELLM_BASE_URL") or GATEWAY_URL, max_retries=4)
         return anthropic.Anthropic(max_retries=4)
 
     @classmethod
@@ -71,10 +80,19 @@ class KI:
         except Exception as e:  # billing data must never take the app down; the platform job notices gaps
             log.warning("ki_aufrufe: Aufruf nicht protokolliert (%s)", type(e).__name__)
 
+    def _herkunft(self, kwargs: dict, quelle: str, test: bool) -> dict:
+        """Gateway: quelle and test flag travel as header into the spend logs; other providers: unchanged."""
+        if self.provider != "litellm":
+            return kwargs
+        headers = dict(kwargs.get("extra_headers") or {})
+        headers[HERKUNFT_HEADER] = json.dumps({"quelle": quelle, "test": "1" if test else "0"})
+        return {**kwargs, "extra_headers": headers}
+
     # --- calls -----------------------------------------------------------------------------------
     def stream(self, *, quelle: str, test: bool = False, **kwargs):
         """Streaming context manager like client.messages.stream(); usage is recorded with the final message."""
         t0 = time.time()
+        kwargs = self._herkunft(kwargs, quelle, test)
         if self.provider == "anthropic" and kwargs.get("model") in FALLBACK_MODELS:
             manager = self.client.beta.messages.stream(
                 betas=["server-side-fallback-2026-07-01"], extra_body={"fallbacks": "default"}, **kwargs)
@@ -84,6 +102,7 @@ class KI:
 
     def create(self, *, quelle: str, test: bool = False, **kwargs):
         t0 = time.time()
+        kwargs = self._herkunft(kwargs, quelle, test)
         try:
             r = self.client.messages.create(**kwargs)
         except Exception as e:
@@ -95,18 +114,19 @@ class KI:
 
     def parse(self, schema, prompt: str, system: str = "", model: str | None = None, max_tokens: int = 16000, *,
               quelle: str, test: bool = False):
-        """Structured output validated against a pydantic schema. Bedrock: forced tool call (works on every
-        Claude model there); direct API: structured outputs."""
+        """Structured output validated against a pydantic schema. Bedrock and gateway: forced tool call (works
+        on every Claude model and every route); direct API: structured outputs."""
         model = model or self.fast_model
         if not model:
             raise ValueError("parse(): kein Modell — model=… oder LLM_FAST_MODEL setzen")
         messages = [{"role": "user", "content": prompt}]
+        extra = self._herkunft({}, quelle, test)
         t0 = time.time()
         try:
-            if self.provider == "bedrock":
+            if self.provider in ("bedrock", "litellm"):
                 tool = {"name": "emit", "description": "Return the result.", "input_schema": schema.model_json_schema()}
                 r = self.client.messages.create(model=model, max_tokens=max_tokens, system=system, messages=messages,
-                                                tools=[tool], tool_choice={"type": "tool", "name": "emit"})
+                                                tools=[tool], tool_choice={"type": "tool", "name": "emit"}, **extra)
                 block = next((b for b in r.content if b.type == "tool_use"), None)
                 if r.stop_reason in ("refusal", "max_tokens") or block is None:
                     raise RuntimeError(f"LLM returned no structured output (stop_reason={r.stop_reason})")

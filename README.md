@@ -8,7 +8,7 @@ Budget-Mails, Monatsbericht je `quelle`). Die App gibt nur noch mit, **woher** e
 ```python
 from solvengine_ki import KI, budget
 
-ki = KI.from_env()   # AI_PROVIDER, AWS_REGION, KI_APP, LLM_FAST_MODEL, DATABASE_URL (oder KI_SQLITE)
+ki = KI.from_env()   # AI_PROVIDER, KI_APP, LLM_FAST_MODEL, DATABASE_URL (oder KI_SQLITE); litellm: LITELLM_API_KEY
 
 with ki.stream(quelle="chat", model=MODEL, messages=msgs, max_tokens=16000, **params) as s:
     for event in s: ...
@@ -23,7 +23,8 @@ if msg := budget.gesperrt(ki.store, cap_eur=AI_MONTHLY_CAP_EUR, status_path="/da
 
 | | |
 |---|---|
-| Anbieter | `AI_PROVIDER=bedrock` (AWS Bedrock, EU-Inference-Profil, Standard) oder `anthropic` (direkte API). Wechsel = ENV, keine App-Änderung. Direkte API: Server-side-Fallback für Claude-5-Modelle automatisch |
+| Anbieter | `AI_PROVIDER=litellm` (**Plattform-Standard**: KI-Gateway der Plattform mit Kundenschlüssel, hartes Monatsbudget, Anbieter dahinter austauschbar), `bedrock` (AWS Bedrock, EU-Inference-Profil, direkt) oder `anthropic` (direkte API). Wechsel = ENV, keine App-Änderung. Direkte API: Server-side-Fallback für Claude-5-Modelle automatisch |
+| Gateway | `quelle` und `test` gehen als Header `x-litellm-spend-logs-metadata` in die Spend-Logs des Gateways; die Plattform rechnet dann **aus den Spend-Logs** ab (Sicht `ki_aufrufe_litellm`), `ki_aufrufe` der App bleibt für Latenz, Fehler und `budget.gesperrt()`. Lehnt das Gateway wegen erschöpftem Budget ab: `budget.gateway_erschoepft(exc)` → `budget.GESPERRT_TEXT` anzeigen |
 | Aufzeichnung | `ki_aufrufe(ts, app, quelle, model, usage, latenz_ms, fehler, test)`; `usage` = JSON `{input, cache_write, cache_read, output}`; `test=1` für E2E-Nutzer (wird nicht abgerechnet). SQLite lokal (`KI_SQLITE`), Postgres auf der Plattform (`DATABASE_URL`), ohne beides keine Aufzeichnung |
 | Fehler | Aufruf mit `fehler` protokolliert und weitergereicht; ein Fehler **beim Protokollieren** bricht den Aufruf nie ab |
 | Budget | `budget.gesperrt(store, cap_eur, status_path)`: Plattform-Stand aus `/data/verbrauch-status.json` + eigene Aufrufe seit dem Stand (gleiche Preise, gleiche Marge) ≥ `cap_eur` → Meldung. Kein Status, anderer Monat, cap 0 → keine Sperre |
@@ -32,10 +33,12 @@ if msg := budget.gesperrt(ki.store, cap_eur=AI_MONTHLY_CAP_EUR, status_path="/da
 ## Umgebung
 
 ```
-AI_PROVIDER=bedrock              # bedrock | anthropic
-AWS_REGION=eu-central-1
+AI_PROVIDER=litellm              # litellm (Plattform) | bedrock | anthropic
+LITELLM_API_KEY=sk-…             # Kundenschlüssel, schreibt ki-ctl.sh key <slug> in die Kunden-.env
+LITELLM_BASE_URL=http://litellm:4000   # Standard; Gateway hängt in jedem Kundennetz
 KI_APP=reprochat                 # Spalte app
-LLM_FAST_MODEL=eu.anthropic.claude-haiku-4-5-20251001-v1:0   # Standard für parse()
+LLM_FAST_MODEL=anthropic/claude-haiku-4.5    # Standard für parse(); Gateway-Modellnamen (Bedrock: eu.anthropic.…)
+AWS_REGION=eu-central-1          # nur bedrock
 DATABASE_URL=postgresql://…      # Plattform: Kunden-DB; lokal stattdessen KI_SQLITE=data/ki.sqlite
 AI_MONTHLY_CAP_EUR=120           # harte Obergrenze der App (Plattform-Empfehlung: Inklusivvolumen × 2)
 ```
@@ -45,7 +48,7 @@ AI_MONTHLY_CAP_EUR=120           # harte Obergrenze der App (Plattform-Empfehlun
 ```toml
 dependencies = ["solvengine-ki"]
 [tool.uv.sources]
-solvengine-ki = { git = "https://github.com/Solvengine/solvengine-ki", rev = "v0.1.0" }
+solvengine-ki = { git = "https://github.com/Solvengine/solvengine-ki", rev = "v0.2.0" }
 ```
 
 Regeln: alle LLM-Aufrufe über dieses Modul (sonst fehlen sie in der Abrechnung); `quelle` kurz und stabil

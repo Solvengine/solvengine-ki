@@ -65,3 +65,12 @@ def test_unknown_model_counts_zero_and_margin_applies(db, status_file):
 def test_broken_status_file_is_ignored(db, status_file):
     status_file.write_text("{kaputt")
     assert budget.gesperrt(db, 1.0, status_file, now="2026-12-15T08:00:00Z") is None
+
+
+def test_gateway_refusal_for_an_exhausted_budget_is_recognised():
+    # LiteLLM answers 400 {"error": {"message": "Budget has been exceeded! Current cost: …", "type": "budget_exceeded"}}
+    assert budget.gateway_erschoepft(RuntimeError("Error code: 400 - {'error': {'message': 'Budget has been exceeded! "
+                                                  "Current cost: 10.2, Max budget: 10.0', 'type': 'budget_exceeded'}}"))
+    assert budget.gateway_erschoepft(RuntimeError("ExceededBudget: key over max_budget"))
+    assert not budget.gateway_erschoepft(RuntimeError("Error code: 429 - rate limit"))
+    assert not budget.gateway_erschoepft(ValueError("Verbindung weg"))
