@@ -78,7 +78,8 @@ class KI:
             _store.record(self.store, ts=_now(), app=self.app, quelle=quelle, model=model, usage=usage_dict(usage),
                           latenz_ms=int((time.time() - t0) * 1000), fehler=fehler, test=test)
         except Exception as e:  # billing data must never take the app down; the platform job notices gaps
-            log.warning("ki_aufrufe: Aufruf nicht protokolliert (%s)", type(e).__name__)
+            # ERROR: die Abrechnungs- und Budgetgrundlage hat eine Lücke, der Aufrufer merkt davon nichts
+            log.error("ki_aufrufe: Aufruf nicht protokolliert (%s)", type(e).__name__)
 
     def _herkunft(self, kwargs: dict, quelle: str, test: bool) -> dict:
         """Gateway: quelle and test flag travel as header into the spend logs; other providers: unchanged."""
@@ -165,6 +166,8 @@ class _Stream:
                 try:
                     self.get_final_message()
                 except Exception as e:  # stream closed before the end: record what we know
+                    # swallowed here (the caller already consumed the stream) → ERROR, error type only
+                    log.error("ki stream: Stream vorzeitig beendet, keine Endnachricht (%s)", type(e).__name__)
                     self._done(usage=None, fehler=f"{type(e).__name__}: {e}")
             else:
                 self._done(usage=None, fehler=f"{et.__name__}: {ev}")
