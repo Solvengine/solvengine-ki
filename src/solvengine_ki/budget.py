@@ -8,10 +8,13 @@ No status file, another month, or cap 0 → no block (the platform job catches u
 from __future__ import annotations
 
 import json
+import logging
 import time
 from pathlib import Path
 
 from .store import Store
+
+log = logging.getLogger("solvengine_ki")
 
 def gateway_erschoepft(exc: BaseException) -> bool:
     """True if the platform gateway (AI_PROVIDER=litellm) refused the call because the customer's hard monthly
@@ -19,7 +22,11 @@ def gateway_erschoepft(exc: BaseException) -> bool:
     GESPERRT_TEXT then. Deliberately narrow: other errors that merely mention a budget (e.g. a rejected
     thinking.budget_tokens parameter) are real errors and must surface as such."""
     text = str(exc).lower()
-    return any(m in text for m in ("budget_exceeded", "budget has been exceeded", "exceededbudget"))
+    erschoepft = any(m in text for m in ("budget_exceeded", "budget has been exceeded", "exceededbudget"))
+    if erschoepft:
+        # WARNING, nicht ERROR: erwartete, gewollte Sperre; Schwellenmails kommen vom Verbrauchsdienst der Plattform
+        log.warning("ki budget: Gateway lehnt wegen erschöpftem Monatsbudget ab")
+    return erschoepft
 
 
 GESPERRT_TEXT = ("Das monatliche KI-Budget ist ausgeschöpft (Monatsbudget erreicht). "
@@ -33,9 +40,18 @@ def _now() -> str:
 def status(path: Path | str) -> dict | None:
     try:
         s = json.loads(Path(path).read_text())
-        return s if isinstance(s, dict) and "monat" in s and "preise" in s else None
-    except (OSError, ValueError):
-        return None
+    except FileNotFoundError:
+        return None  # kein Status (lokal, neuer Kunde): keine Sperre, die Plattform holt nach
+    except (OSError, ValueError) as e:
+        s = None
+        reason = type(e).__name__
+    else:
+        reason = "unerwartetes Format"
+    if isinstance(s, dict) and "monat" in s and "preise" in s:
+        return s
+    # ERROR: die harte Monatsobergrenze der App greift in diesem Zustand nicht (Fail-open), nie den Inhalt loggen
+    log.error("ki budget: verbrauch-status.json unlesbar (%s), Monatssperre der App ist unwirksam", reason)
+    return None
 
 
 def _kosten(usage: dict, preis: dict | None) -> float:
@@ -76,4 +92,6 @@ def gesperrt(db: Store | None, cap_eur: float, status_path: Path | str, now: str
     kosten = monatskosten(db, status_path, now)
     if kosten is None or kosten < cap_eur:
         return None
+    # WARNING, nicht ERROR: gewollte Sperre, kein Defekt; der Verbrauchsdienst mailt die Schwellen bereits
+    log.warning("ki budget: Monatsbudget der App erreicht, Aufruf wird abgelehnt")
     return GESPERRT_TEXT
